@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Expense Tracker - Harsh & Ifra</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #f5f4f0; --surface: #fff; --surface2: #f0efeb;
+      --border: rgba(0,0,0,0.09); --border2: rgba(0,0,0,0.16);
+      --text: #1a1a18; --text2: #6b6b68; --text3: #a0a09c;
+      --green: #1D9E75; --red: #E24B4A; --purple: #7F77DD;
+      --radius: 10px; --radius-lg: 14px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#1a1a18; --surface:#242422; --surface2:#2e2e2c; --border:rgba(255,255,255,0.09); --border2:rgba(255,255,255,0.16); --text:#f0efe9; --text2:#9a9a96; --text3:#66665e; }
+    }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+    /* TOPBAR */
+    .topbar { background: var(--surface); border-bottom: 0.5px solid var(--border); padding: 0 1.5rem; display: flex; align-items: center; justify-content: space-between; height: 56px; position: sticky; top: 0; z-index: 100; gap: 10px; }
+    .logo { font-size: 17px; font-weight: 600; letter-spacing: -0.3px; white-space: nowrap; }
+    .logo span { color: var(--green); }
+    .sync-pill { font-size: 12px; padding: 4px 11px; border-radius: 20px; font-weight: 500; white-space: nowrap; display: flex; align-items: center; gap: 5px; background: #e1f5ee; color: #0F6E56; }
+    .sync-pill.warn { background: #faeeda; color: #854F0B; }
+    .sync-pill.err  { background: #fcebeb; color: #A32D2D; }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.35} }
+    .spinner { display:inline-block; width:11px; height:11px; border:2px solid currentColor; border-top-color:transparent; border-radius:50%; animation:spin .7s linear infinite; }
+    @keyframes spin { to{transform:rotate(360deg)} }
+
+    /* TABS */
+    .tabs { display: flex; gap: 4px; background: var(--surface); border-bottom: 0.5px solid var(--border); padding: 0 1.5rem; position: sticky; top: 56px; z-index: 99; }
+    .tab { padding: 14px 18px; font-size: 14px; font-weight: 500; color: var(--text2); cursor: pointer; border-bottom: 2px solid transparent; transition: all .15s; white-space: nowrap; user-select: none; }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: var(--green); border-bottom-color: var(--green); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* LAYOUT */
+    .container { max-width: 960px; margin: 0 auto; padding: 1.5rem; }
+
+    /* SETUP CARD */
+    .setup-card { background: var(--surface); border: 1.5px solid #EF9F27; border-radius: var(--radius-lg); padding: 1.25rem 1.5rem; margin-bottom: 1.25rem; }
+    .setup-card h3 { font-size: 15px; font-weight: 600; margin-bottom: 10px; color: #854F0B; }
+    .setup-steps { display: flex; flex-direction: column; gap: 8px; }
+    .setup-step { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.55; color: var(--text2); }
+    .step-num { background: #EF9F27; color: #fff; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; flex-shrink: 0; margin-top: 1px; }
+    .setup-step a { color: #854F0B; font-weight: 500; }
+    pre.sql-block { background:rgba(0,0,0,0.07); border-radius:8px; padding:10px 12px; font-size:11px; line-height:1.7; overflow-x:auto; margin:8px 0; color:var(--text2); white-space:pre-wrap; }
+    .setup-input-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .setup-input-row input { flex: 1; min-width: 160px; height: 36px; padding: 0 10px; font-size: 13px; border: 0.5px solid var(--border2); border-radius: 8px; background: var(--surface2); color: var(--text); outline: none; }
+    .setup-input-row input:focus { border-color: var(--green); }
+    .btn-setup { height: 36px; padding: 0 16px; border-radius: 8px; border: none; background: var(--green); color: #fff; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+    .btn-setup:hover { opacity: .88; }
+    #debugBox { display:none; margin-top:10px; background:rgba(0,0,0,0.06); border-radius:8px; padding:10px 12px; font-size:12px; font-family:monospace; line-height:1.7; white-space:pre-wrap; color:var(--text2); max-height:200px; overflow-y:auto; }
+
+    /* MONTH NAV */
+    .month-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 10px; }
+    .month-header h2 { font-size: 22px; font-weight: 600; }
+    .month-nav { display: flex; align-items: center; gap: 6px; }
+    .month-nav button { background: var(--surface); border: 0.5px solid var(--border); border-radius: 8px; width: 32px; height: 32px; font-size: 16px; cursor: pointer; color: var(--text); display: flex; align-items: center; justify-content: center; }
+    .month-nav button:hover { background: var(--surface2); }
+    .month-name { font-size: 15px; font-weight: 500; min-width: 140px; text-align: center; }
+
+    /* STATS */
+    .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 1.25rem; }
+    .stat { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 1rem; }
+    .stat .lbl { font-size: 11px; color: var(--text2); font-weight: 500; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 5px; }
+    .stat .val { font-size: 22px; font-weight: 600; }
+    .stat .sub { font-size: 12px; color: var(--text3); margin-top: 3px; }
+
+    /* GRID */
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+    @media (max-width:640px) { .grid2 { grid-template-columns:1fr; } }
+    .card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 1.25rem; }
+    .card-title { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--text2); margin-bottom: 14px; }
+
+    /* FORM */
+    .form-col { display: flex; flex-direction: column; gap: 10px; }
+    .form-row2 { display: flex; gap: 8px; }
+    .form-row2 > * { flex: 1; min-width: 0; }
+    input[type="text"], input[type="number"], select { width: 100%; height: 38px; padding: 0 12px; font-size: 14px; border: 0.5px solid var(--border2); border-radius: 8px; background: var(--surface2); color: var(--text); outline: none; transition: border-color .15s; }
+    input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(29,158,117,.12); }
+    .member-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .chip { font-size: 12px; padding: 5px 12px; border-radius: 20px; border: 0.5px solid var(--border2); background: var(--surface2); color: var(--text2); cursor: pointer; user-select: none; transition: all .15s; }
+    .chip.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .btn-add { height: 38px; border-radius: 8px; border: none; font-size: 14px; font-weight: 500; cursor: pointer; background: var(--green); color: #fff; width: 100%; transition: opacity .15s; }
+    .btn-add:hover { opacity: .88; }
+    .btn-add.flat { background: var(--purple); }
+
+    /* EXPENSE LIST */
+    .expense-list { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; }
+    .expense-list::-webkit-scrollbar { width: 4px; }
+    .expense-list::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
+    .empty { font-size: 13px; color: var(--text3); text-align: center; padding: 1.5rem 0; }
+    .exp-item { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 9px; background: var(--surface2); animation: fadeIn .2s ease; }
+    @keyframes fadeIn { from{opacity:0;transform:translateY(-3px)} to{opacity:1;transform:none} }
+    .cat-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .exp-info { flex: 1; min-width: 0; }
+    .exp-desc { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .exp-meta { font-size: 11px; color: var(--text3); margin-top: 1px; }
+    .exp-amt { font-size: 14px; font-weight: 600; white-space: nowrap; }
+    .exp-del { background: none; border: none; color: var(--text3); cursor: pointer; font-size: 13px; padding: 3px 5px; border-radius: 5px; }
+    .exp-del:hover { color: var(--red); background: #fcebeb; }
+
+    /* BAR CHART */
+    .bars { display: flex; flex-direction: column; gap: 11px; }
+    .bar-row { display: flex; align-items: center; gap: 10px; }
+    .bar-lbl { font-size: 12px; color: var(--text2); min-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bar-track { flex: 1; height: 8px; background: var(--surface2); border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 4px; transition: width .4s ease; }
+    .bar-val { font-size: 12px; color: var(--text2); min-width: 70px; text-align: right; }
+
+    /* DONUT CHART */
+    .chart-wrap { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+    .chart-canvas-wrap { position: relative; width: 180px; height: 180px; flex-shrink: 0; }
+    .chart-legend { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 140px; }
+    .legend-item { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .legend-label { flex: 1; color: var(--text2); }
+    .legend-pct { font-weight: 600; color: var(--text); }
+
+    /* FLAT TAB SPECIFIC */
+    .flat-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .flat-cat-chip { font-size: 12px; padding: 5px 12px; border-radius: 20px; border: 0.5px solid var(--border2); background: var(--surface2); color: var(--text2); cursor: pointer; user-select: none; transition: all .15s; }
+    .flat-cat-chip.active { background: var(--purple); color: #fff; border-color: var(--purple); }
+    .total-badge { display: inline-flex; align-items: center; gap: 6px; background: #f0ebff; color: #5a4fcf; font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 20px; }
+
+    .footer { text-align: center; font-size: 12px; color: var(--text3); margin-top: 2rem; padding-bottom: 2rem; line-height: 1.8; }
+    .toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); font-size: 13px; padding: 9px 18px; border-radius: 20px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 999; white-space: nowrap; }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo">Expense Tracker <span>Harsh & Ifra</span></div>
+  <div class="sync-pill warn" id="syncPill"><span class="spinner"></span> Connecting…</div>
+</div>
+
+<!-- TABS -->
+<div class="tabs">
+  <div class="tab active" data-tab="monthly">📅 Monthly Expenses</div>
+  <div class="tab" data-tab="flat">🏠 New Flat</div>
+</div>
+
+<div class="container">
+
+  <!-- SETUP CARD -->
+  <div class="setup-card" id="setupCard" style="display:none">
+    <h3>⚙️ 2-minute setup — enable shared sync for your family</h3>
+    <div class="setup-steps">
+      <div class="setup-step"><span class="step-num">1</span><span>Go to <a href="https://supabase.com" target="_blank">supabase.com</a> → <strong>Start your project</strong> (free, no credit card)</span></div>
+      <div class="setup-step"><span class="step-num">2</span><span>Create a new project → wait ~1 min to spin up</span></div>
+      <div class="setup-step"><span class="step-num">3</span><span>Go to <strong>SQL Editor</strong> → paste this entire block and click <strong>Run</strong>:</span></div>
+    </div>
+    <pre class="sql-block">create table if not exists expenses (id text primary key, data jsonb);
+create table if not exists members  (id text primary key, list jsonb);
+create table if not exists flat_expenses (id text primary key, data jsonb);
+alter table expenses       enable row level security;
+alter table members        enable row level security;
+alter table flat_expenses  enable row level security;
+create policy "allow all" on expenses      for all using (true) with check (true);
+create policy "allow all" on members       for all using (true) with check (true);
+create policy "allow all" on flat_expenses for all using (true) with check (true);</pre>
+    <div class="setup-steps">
+      <div class="setup-step"><span class="step-num">4</span><span>Go to <strong>Project Settings → API</strong> → copy <strong>Project URL</strong> and <strong>anon public key</strong></span></div>
+      <div class="setup-step"><span class="step-num">5</span><span>Paste below and click <strong>Save & Connect</strong> ✓</span></div>
+    </div>
+    <div class="setup-input-row">
+      <input type="text" id="cfgUrl" placeholder="https://xxxx.supabase.co" />
+      <input type="text" id="cfgKey" placeholder="anon public key (eyJ…)" />
+      <button class="btn-setup" id="cfgTest" style="background:#378ADD">Test</button>
+      <button class="btn-setup" id="cfgSave">Save & Connect</button>
+    </div>
+    <div id="debugBox"></div>
+  </div>
+
+  <!-- ══════════════ TAB 1: MONTHLY ══════════════ -->
+  <div class="tab-panel active" id="panel-monthly">
+    <div class="month-header">
+      <h2 id="pageTitle">—</h2>
+      <div class="month-nav">
+        <button id="prevBtn">&#8249;</button>
+        <span class="month-name" id="monthName">—</span>
+        <button id="nextBtn">&#8250;</button>
+      </div>
+    </div>
+
+    <div class="summary">
+      <div class="stat"><div class="lbl">Total Spent</div><div class="val" id="sTotal">₹0</div><div class="sub" id="sCount">0 entries</div></div>
+      <div class="stat"><div class="lbl">Top Category</div><div class="val" id="sTopCat">—</div><div class="sub" id="sTopAmt">₹0</div></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Add Expense</div>
+        <div class="form-col">
+          <input type="text" id="descIn" placeholder="Description (e.g. Groceries)" maxlength="60" />
+          <div class="form-row2">
+            <input type="number" id="amtIn" placeholder="Amount (₹)" min="1" />
+            <select id="catIn">
+              <option value="Food">🍛 Food</option>
+              <option value="Transport">🚗 Transport</option>
+              <option value="Utilities">💡 Utilities</option>
+              <option value="Health">💊 Health</option>
+              <option value="Education">📚 Education</option>
+              <option value="Shopping">🛍️ Shopping</option>
+              <option value="Entertainment">🎬 Entertainment</option>
+              <option value="Other">📦 Other</option>
+            </select>
+          </div>
+          <div>
+            <div style="font-size:12px;color:var(--text2);margin-bottom:7px;">Who's adding?</div>
+            <div class="member-row" id="memberChips"></div>
+            <input type="text" id="newMemberIn" placeholder="+ Type name & press Enter to add" style="height:34px;font-size:13px;" />
+          </div>
+          <button class="btn-add" id="addBtn">Add Expense</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">This Month's Expenses</div>
+        <div class="expense-list" id="expList"><div class="empty">Loading…</div></div>
+      </div>
+    </div>
+
+    <!-- Charts row -->
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Spending by Category</div>
+        <div class="bars" id="bars"><div class="empty">No data yet</div></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Category Breakdown</div>
+        <div class="chart-wrap" id="donutWrap">
+          <div class="empty" style="width:100%">No data yet</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ TAB 2: NEW FLAT ══════════════ -->
+  <div class="tab-panel" id="panel-flat">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;flex-wrap:wrap;gap:10px;">
+      <div>
+        <h2 style="font-size:22px;font-weight:600;">🏠 New Flat Expenses</h2>
+        <p style="font-size:13px;color:var(--text2);margin-top:3px;">Track interior, appliances & all flat-related costs</p>
+      </div>
+      <div class="total-badge" id="flatTotalBadge">Total: ₹0</div>
+    </div>
+
+    <div class="summary">
+      <div class="stat"><div class="lbl">Total Invested</div><div class="val" id="fTotal">₹0</div><div class="sub" id="fCount">0 items</div></div>
+      <div class="stat"><div class="lbl">Top Category</div><div class="val" id="fTopCat">—</div><div class="sub" id="fTopAmt">₹0</div></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Add Flat Expense</div>
+        <div class="form-col">
+          <input type="text" id="fDescIn" placeholder="Description (e.g. Sofa, AC, Tiles)" maxlength="80" />
+          <div class="form-row2">
+            <input type="number" id="fAmtIn" placeholder="Amount (₹)" min="1" />
+          </div>
+          <div>
+            <div style="font-size:12px;color:var(--text2);margin-bottom:7px;">Category</div>
+            <div class="flat-cats" id="flatCatChips"></div>
+          </div>
+          <div>
+            <div style="font-size:12px;color:var(--text2);margin-bottom:7px;">Who's adding?</div>
+            <div class="member-row" id="fMemberChips"></div>
+          </div>
+          <button class="btn-add flat" id="fAddBtn">Add to Flat Expenses</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">All Flat Expenses</div>
+        <div class="expense-list" id="flatExpList"><div class="empty">No expenses yet</div></div>
+      </div>
+    </div>
+
+    <!-- Flat Charts -->
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title">Spending by Category</div>
+        <div class="bars" id="flatBars"><div class="empty">No data yet</div></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Category Breakdown</div>
+        <div class="chart-wrap" id="flatDonutWrap">
+          <div class="empty" style="width:100%">No data yet</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">Expense Tracker · Harsh & Ifra &nbsp;·&nbsp; Shared across all family devices ✓<br>Built with ♥</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const { createClient } = supabase;
+
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const CAT_COLORS = {Food:'#1D9E75',Transport:'#378ADD',Utilities:'#EF9F27',Health:'#E24B4A',Education:'#7F77DD',Shopping:'#D4537E',Entertainment:'#D85A30',Other:'#888780'};
+const CAT_ICONS  = {Food:'🍛',Transport:'🚗',Utilities:'💡',Health:'💊',Education:'📚',Shopping:'🛍️',Entertainment:'🎬',Other:'📦'};
+
+const FLAT_CATS = ['Interior','Appliances','Furniture','Flooring','Electrical','Plumbing','Painting','Modular Kitchen','Curtains / Blinds','Other'];
+const FLAT_COLORS = ['#1D9E75','#378ADD','#EF9F27','#E24B4A','#7F77DD','#D4537E','#D85A30','#5BB8A0','#A07BD4','#888780'];
+const FLAT_CAT_MAP = {};
+FLAT_CATS.forEach((c,i) => FLAT_CAT_MAP[c] = FLAT_COLORS[i]);
+
+const LS_URL='ei_sb_url', LS_KEY='ei_sb_key', LS_EXP='ei_exp_', LS_MEM='ei_members', LS_FLAT='ei_flat';
+
+let curMonth=new Date().getMonth(), curYear=new Date().getFullYear();
+let expenses=[], members=['Harsh','Ifra'], selMember='Harsh';
+let flatExpenses=[], selFlatCat='Interior';
+let sbClient=null, isCloud=false, pollTimer=null;
+let donutChart=null, flatDonutChart=null;
+
+const fmt = n => '₹'+Math.round(n).toLocaleString('en-IN');
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const mKey = () => `${curYear}_${curMonth}`;
+
+function setSync(html,state){
+  const el=document.getElementById('syncPill');
+  el.innerHTML=html;
+  el.className='sync-pill'+(state==='err'?' err':state==='warn'?' warn':'');
+}
+function showToast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2500);
+}
+
+// ── TABS ─────────────────────────────────────────────────────────────────────
+document.querySelectorAll('.tab').forEach(tab=>{
+  tab.onclick=()=>{
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('panel-'+tab.dataset.tab).classList.add('active');
+  };
+});
+
+// ── SUPABASE ─────────────────────────────────────────────────────────────────
+async function cloudLoad(){
+  setSync('<span class="spinner"></span> Syncing…','warn');
+  try{
+    const [{data:expRow},{data:memRow},{data:flatRow}] = await Promise.all([
+      sbClient.from('expenses').select('data').eq('id',mKey()).maybeSingle(),
+      sbClient.from('members').select('list').eq('id','family').maybeSingle(),
+      sbClient.from('flat_expenses').select('data').eq('id','all').maybeSingle()
+    ]);
+    expenses = expRow ? expRow.data : [];
+    if(memRow&&Array.isArray(memRow.list)&&memRow.list.length) members=memRow.list;
+    flatExpenses = flatRow ? flatRow.data : [];
+    renderAll();
+    setSync('<span class="live-dot"></span>Live — synced','');
+    startPoll();
+  }catch(e){
+    setSync('⚠ '+(e.message||'Sync error'),'err');
+    document.getElementById('setupCard').style.display='block';
+    loadLocal();
+  }
+}
+async function cloudSave(){
+  setSync('<span class="spinner"></span> Saving…','warn');
+  try{
+    const {error:e1}=await sbClient.from('expenses').upsert({id:mKey(),data:expenses});
+    const {error:e2}=await sbClient.from('members').upsert({id:'family',list:members});
+    const {error:e3}=await sbClient.from('flat_expenses').upsert({id:'all',data:flatExpenses});
+    if(e1||e2||e3) throw new Error((e1||e2||e3).message);
+    setSync('<span class="live-dot"></span>Live — synced','');
+  }catch(e){
+    setSync('⚠ Save failed: '+(e.message||''),'err');
+    showToast('Save failed: '+(e.message||''));
+  }
+}
+function startPoll(){
+  if(pollTimer) clearInterval(pollTimer);
+  pollTimer=setInterval(async()=>{
+    try{
+      const [{data:eRow},{data:fRow}]=await Promise.all([
+        sbClient.from('expenses').select('data').eq('id',mKey()).maybeSingle(),
+        sbClient.from('flat_expenses').select('data').eq('id','all').maybeSingle()
+      ]);
+      const remote=eRow?eRow.data:[];
+      const fremote=fRow?fRow.data:[];
+      const rIds=JSON.stringify([...remote].map(e=>e.id).sort());
+      const lIds=JSON.stringify([...expenses].map(e=>e.id).sort());
+      const rfIds=JSON.stringify([...fremote].map(e=>e.id).sort());
+      const lfIds=JSON.stringify([...flatExpenses].map(e=>e.id).sort());
+      if(rIds!==lIds||rfIds!==lfIds){
+        expenses=remote; flatExpenses=fremote;
+        renderAll(); showToast('Updated by a family member ✓');
+        setSync('<span class="live-dot"></span>Live — synced','');
+      }
+    }catch(e){}
+  },8000);
+}
+
+function loadLocal(){
+  try{
+    const r=localStorage.getItem(LS_EXP+mKey()); expenses=r?JSON.parse(r):[];
+    const m=localStorage.getItem(LS_MEM); if(m){const p=JSON.parse(m);if(p.length)members=p;}
+    const f=localStorage.getItem(LS_FLAT); flatExpenses=f?JSON.parse(f):[];
+  }catch(e){expenses=[];flatExpenses=[];}
+  renderAll();
+  if(!isCloud) setSync('💾 Local mode (setup cloud above)','warn');
+}
+function saveLocal(){
+  localStorage.setItem(LS_EXP+mKey(),JSON.stringify(expenses));
+  localStorage.setItem(LS_MEM,JSON.stringify(members));
+  localStorage.setItem(LS_FLAT,JSON.stringify(flatExpenses));
+}
+
+// ── RENDER ALL ────────────────────────────────────────────────────────────────
+function renderAll(){
+  const ml=MONTHS[curMonth]+' '+curYear;
+  document.getElementById('pageTitle').textContent=ml;
+  document.getElementById('monthName').textContent=ml;
+  renderChips(); renderSummary(); renderList(); renderBars(); renderDonut();
+  renderFlatCatChips(); renderFlatMemberChips(); renderFlatSummary(); renderFlatList(); renderFlatBars(); renderFlatDonut();
+}
+
+// ── MONTHLY ───────────────────────────────────────────────────────────────────
+function renderChips(){
+  const w=document.getElementById('memberChips'); w.innerHTML='';
+  members.forEach(m=>{
+    const c=document.createElement('span'); c.className='chip'+(m===selMember?' active':''); c.textContent=m;
+    c.onclick=()=>{selMember=m;renderChips();}; w.appendChild(c);
+  });
+}
+function renderSummary(){
+  const total=expenses.reduce((s,e)=>s+e.amount,0);
+  document.getElementById('sTotal').textContent=fmt(total);
+  document.getElementById('sCount').textContent=expenses.length+' entries';
+  const bc={}; expenses.forEach(e=>bc[e.category]=(bc[e.category]||0)+e.amount);
+  const top=Object.entries(bc).sort((a,b)=>b[1]-a[1])[0];
+  document.getElementById('sTopCat').textContent=top?CAT_ICONS[top[0]]+' '+top[0]:'—';
+  document.getElementById('sTopAmt').textContent=top?fmt(top[1]):'₹0';
+}
+function renderList(){
+  const list=document.getElementById('expList'),sorted=[...expenses].sort((a,b)=>b.ts-a.ts);
+  if(!sorted.length){list.innerHTML='<div class="empty">No expenses this month</div>';return;}
+  list.innerHTML='';
+  sorted.forEach(e=>{
+    const d=new Date(e.ts),ds=d.getDate()+' '+MONTHS[d.getMonth()].slice(0,3);
+    const el=document.createElement('div'); el.className='exp-item';
+    el.innerHTML=`<div class="cat-dot" style="background:${CAT_COLORS[e.category]||'#888'}"></div><div class="exp-info"><div class="exp-desc">${esc(e.desc)}</div><div class="exp-meta">${esc(e.member)} · ${e.category} · ${ds}</div></div><div class="exp-amt">${fmt(e.amount)}</div><button class="exp-del">✕</button>`;
+    el.querySelector('.exp-del').onclick=async()=>{expenses=expenses.filter(x=>x.id!==e.id);renderAll();isCloud?await cloudSave():saveLocal();showToast('Deleted');};
+    list.appendChild(el);
+  });
+}
+function renderBars(){
+  const bc={}; expenses.forEach(e=>bc[e.category]=(bc[e.category]||0)+e.amount);
+  const sorted=Object.entries(bc).sort((a,b)=>b[1]-a[1]),wrap=document.getElementById('bars');
+  if(!sorted.length){wrap.innerHTML='<div class="empty">No data yet — add your first expense!</div>';return;}
+  const max=sorted[0][1]; wrap.innerHTML='';
+  sorted.forEach(([cat,amt])=>{
+    const pct=Math.round((amt/max)*100),row=document.createElement('div'); row.className='bar-row';
+    row.innerHTML=`<div class="bar-lbl">${CAT_ICONS[cat]||''} ${cat}</div><div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${CAT_COLORS[cat]}"></div></div><div class="bar-val">${fmt(amt)}</div>`;
+    wrap.appendChild(row);
+  });
+}
+function renderDonut(){
+  const bc={}; expenses.forEach(e=>bc[e.category]=(bc[e.category]||0)+e.amount);
+  const sorted=Object.entries(bc).sort((a,b)=>b[1]-a[1]);
+  const wrap=document.getElementById('donutWrap');
+  if(!sorted.length){
+    wrap.innerHTML='<div class="empty" style="width:100%">No data yet</div>';
+    if(donutChart){donutChart.destroy();donutChart=null;}
+    return;
+  }
+  const total=sorted.reduce((s,[,v])=>s+v,0);
+  wrap.innerHTML='<div class="chart-canvas-wrap"><canvas id="donutCanvas"></canvas></div><div class="chart-legend" id="donutLegend"></div>';
+  const legend=document.getElementById('donutLegend');
+  sorted.forEach(([cat,amt])=>{
+    const pct=Math.round((amt/total)*100);
+    const li=document.createElement('div'); li.className='legend-item';
+    li.innerHTML=`<div class="legend-dot" style="background:${CAT_COLORS[cat]}"></div><span class="legend-label">${CAT_ICONS[cat]||''} ${cat}</span><span class="legend-pct">${pct}%</span>`;
+    legend.appendChild(li);
+  });
+  if(donutChart) donutChart.destroy();
+  donutChart=new Chart(document.getElementById('donutCanvas'),{
+    type:'doughnut',
+    data:{labels:sorted.map(([c])=>c),datasets:[{data:sorted.map(([,v])=>v),backgroundColor:sorted.map(([c])=>CAT_COLORS[c]),borderWidth:2,borderColor:'var(--surface)'}]},
+    options:{cutout:'68%',plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>' '+fmt(ctx.raw)+' ('+Math.round(ctx.raw/total*100)+'%)'}}},animation:{duration:500}}
+  });
+}
+
+// ── FLAT TAB ──────────────────────────────────────────────────────────────────
+function renderFlatCatChips(){
+  const w=document.getElementById('flatCatChips'); w.innerHTML='';
+  FLAT_CATS.forEach(c=>{
+    const el=document.createElement('span'); el.className='flat-cat-chip'+(c===selFlatCat?' active':''); el.textContent=c;
+    el.onclick=()=>{selFlatCat=c;renderFlatCatChips();}; w.appendChild(el);
+  });
+}
+function renderFlatMemberChips(){
+  const w=document.getElementById('fMemberChips'); w.innerHTML='';
+  members.forEach(m=>{
+    const c=document.createElement('span'); c.className='chip'+(m===selMember?' active':''); c.textContent=m;
+    c.onclick=()=>{selMember=m;renderFlatMemberChips();}; w.appendChild(c);
+  });
+}
+function renderFlatSummary(){
+  const total=flatExpenses.reduce((s,e)=>s+e.amount,0);
+  document.getElementById('fTotal').textContent=fmt(total);
+  document.getElementById('fCount').textContent=flatExpenses.length+' items';
+  document.getElementById('flatTotalBadge').textContent='Total: '+fmt(total);
+  const bc={}; flatExpenses.forEach(e=>bc[e.category]=(bc[e.category]||0)+e.amount);
+  const top=Object.entries(bc).sort((a,b)=>b[1]-a[1])[0];
+  document.getElementById('fTopCat').textContent=top?top[0]:'—';
+  document.getElementById('fTopAmt').textContent=top?fmt(top[1]):'₹0';
+}
+function renderFlatList(){
+  const list=document.getElementById('flatExpList'),sorted=[...flatExpenses].sort((a,b)=>b.ts-a.ts);
+  if(!sorted.length){list.innerHTML='<div class="empty">No flat expenses yet</div>';return;}
+  list.innerHTML='';
+  sorted.forEach(e=>{
+    const d=new Date(e.ts),ds=d.getDate()+' '+MONTHS[d.getMonth()].slice(0,3)+' '+new Date(e.ts).getFullYear();
+    const el=document.createElement('div'); el.className='exp-item';
+    const col=FLAT_CAT_MAP[e.category]||'#888';
+    el.innerHTML=`<div class="cat-dot" style="background:${col}"></div><div class="exp-info"><div class="exp-desc">${esc(e.desc)}</div><div class="exp-meta">${esc(e.member)} · ${esc(e.category)} · ${ds}</div></div><div class="exp-amt">${fmt(e.amount)}</div><button class="exp-del">✕</button>`;
+    el.querySelector('.exp-del').onclick=async()=>{flatExpenses=flatExpenses.filter(x=>x.id!==e.id);renderAll();isCloud?await cloudSave():saveLocal();showToast('Deleted');};
+    list.appendChild(el);
+  });
+}
+function renderFlatBars(){
+  const bc={}; flatExpenses.forEach(e=>bc[e.category]=(bc[e.category]||0)+e.amount);
+  const sorted=Object.entries(bc).sort((a,b)=>b[1]-a[1]),wrap=document.getElementById('flatBars');
+  if(!sorted.length){wrap.innerHTML='<div class="empty">No data yet</div>';return;}
+  const max=sorted[0][1]; wrap.innerHTML='';
+  sorted.forEach(([cat,amt])=>{
+    const pct=Math.round((amt/max)*100),row=document.createElement('div'); row.className='bar-row';
+    row.innerHTML=`<div class="bar-lbl">${esc(cat)}</div><div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${FLAT_CAT_MAP[cat]||'#888'}"></div></div><div class="bar-val">${fmt(amt)}</div>`;
+    wrap.appendChild(row);
+  });
+}
+function renderFlatDonut(){
+  const bc={}; flatExpenses.forEach(e=>bc[e.category]=(bc[e.category]||0)+e.amount);
+  const sorted=Object.entries(bc).sort((a,b)=>b[1]-a[1]);
+  const wrap=document.getElementById('flatDonutWrap');
+  if(!sorted.length){
+    wrap.innerHTML='<div class="empty" style="width:100%">No data yet</div>';
+    if(flatDonutChart){flatDonutChart.destroy();flatDonutChart=null;}
+    return;
+  }
+  const total=sorted.reduce((s,[,v])=>s+v,0);
+  wrap.innerHTML='<div class="chart-canvas-wrap"><canvas id="flatDonutCanvas"></canvas></div><div class="chart-legend" id="flatDonutLegend"></div>';
+  const legend=document.getElementById('flatDonutLegend');
+  sorted.forEach(([cat,amt])=>{
+    const pct=Math.round((amt/total)*100);
+    const li=document.createElement('div'); li.className='legend-item';
+    li.innerHTML=`<div class="legend-dot" style="background:${FLAT_CAT_MAP[cat]||'#888'}"></div><span class="legend-label">${esc(cat)}</span><span class="legend-pct">${pct}%</span>`;
+    legend.appendChild(li);
+  });
+  if(flatDonutChart) flatDonutChart.destroy();
+  flatDonutChart=new Chart(document.getElementById('flatDonutCanvas'),{
+    type:'doughnut',
+    data:{labels:sorted.map(([c])=>c),datasets:[{data:sorted.map(([,v])=>v),backgroundColor:sorted.map(([c])=>FLAT_CAT_MAP[c]||'#888'),borderWidth:2,borderColor:'var(--surface)'}]},
+    options:{cutout:'68%',plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>' '+fmt(ctx.raw)+' ('+Math.round(ctx.raw/total*100)+'%)'}}},animation:{duration:500}}
+  });
+}
+
+// ── EVENTS ────────────────────────────────────────────────────────────────────
+document.getElementById('addBtn').onclick=async()=>{
+  const desc=document.getElementById('descIn').value.trim(),amt=parseFloat(document.getElementById('amtIn').value),cat=document.getElementById('catIn').value;
+  if(!desc||!amt||amt<=0){showToast('Please fill description & amount');return;}
+  const nm=document.getElementById('newMemberIn').value.trim();
+  if(nm&&!members.includes(nm)){members.push(nm);selMember=nm;}
+  expenses.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2),desc,amount:amt,category:cat,member:selMember,ts:Date.now()});
+  document.getElementById('descIn').value=''; document.getElementById('amtIn').value=''; document.getElementById('newMemberIn').value='';
+  renderAll(); isCloud?await cloudSave():saveLocal(); showToast('Expense added ✓');
+};
+document.getElementById('newMemberIn').addEventListener('keydown',async e=>{
+  if(e.key!=='Enter')return;
+  const v=e.target.value.trim();
+  if(v&&!members.includes(v)){members.push(v);selMember=v;renderChips();isCloud?await cloudSave():saveLocal();}
+  e.target.value='';
+});
+document.getElementById('prevBtn').onclick=()=>{if(pollTimer)clearInterval(pollTimer);curMonth--;if(curMonth<0){curMonth=11;curYear--;}isCloud?cloudLoad():loadLocal();};
+document.getElementById('nextBtn').onclick=()=>{if(pollTimer)clearInterval(pollTimer);curMonth++;if(curMonth>11){curMonth=0;curYear++;}isCloud?cloudLoad():loadLocal();};
+
+document.getElementById('fAddBtn').onclick=async()=>{
+  const desc=document.getElementById('fDescIn').value.trim(),amt=parseFloat(document.getElementById('fAmtIn').value);
+  if(!desc||!amt||amt<=0){showToast('Please fill description & amount');return;}
+  flatExpenses.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2),desc,amount:amt,category:selFlatCat,member:selMember,ts:Date.now()});
+  document.getElementById('fDescIn').value=''; document.getElementById('fAmtIn').value='';
+  renderAll(); isCloud?await cloudSave():saveLocal(); showToast('Added to flat expenses ✓');
+};
+
+// ── TEST & SETUP ──────────────────────────────────────────────────────────────
+function dbg(msg){const b=document.getElementById('debugBox');b.style.display='block';b.textContent+=msg+'\n';b.scrollTop=b.scrollHeight;}
+document.getElementById('cfgTest').onclick=async()=>{
+  const b=document.getElementById('debugBox');b.style.display='block';b.textContent='';
+  const u=document.getElementById('cfgUrl').value.trim().replace(/\/$/,'');
+  const k=document.getElementById('cfgKey').value.trim();
+  if(!u||!k){dbg('Please fill in URL and API key first');return;}
+  dbg('Testing with Supabase SDK...');
+  try{
+    const tc=createClient(u,k);
+    dbg('[1] Connecting...');
+    const {data,error}=await tc.from('expenses').select('id').limit(1);
+    if(error){
+      dbg('    ERROR: '+error.message+' (code: '+error.code+')');
+      if(error.code==='PGRST301'||error.message.includes('JWT')) dbg('    FIX: API key is wrong');
+      else if(error.code==='42P01') dbg('    FIX: Table not found — run the SQL above');
+      else if(error.code==='42501'||error.message.includes('policy')) dbg('    FIX: RLS blocking — run the SQL above');
+    }else{
+      dbg('    ✅ expenses table OK');
+      const {error:e2}=await tc.from('members').select('id').limit(1);
+      dbg(e2?'    ❌ members: '+e2.message:'    ✅ members table OK');
+      const {error:e3}=await tc.from('flat_expenses').select('id').limit(1);
+      dbg(e3?'    ❌ flat_expenses: '+e3.message:'    ✅ flat_expenses table OK');
+      if(!e2&&!e3) dbg('\nAll checks passed! Click Save & Connect.');
+    }
+  }catch(e){dbg('    NETWORK ERROR: '+e.message+'\n    FIX: Check the URL format: https://xxxx.supabase.co');}
+};
+document.getElementById('cfgSave').onclick=()=>{
+  const u=document.getElementById('cfgUrl').value.trim().replace(/\/$/,'');
+  const k=document.getElementById('cfgKey').value.trim();
+  if(!u||!k){showToast('Please fill both fields');return;}
+  localStorage.setItem(LS_URL,u);localStorage.setItem(LS_KEY,k);
+  sbClient=createClient(u,k);isCloud=true;
+  document.getElementById('setupCard').style.display='none';
+  cloudLoad();
+};
+
+// ── BOOT ──────────────────────────────────────────────────────────────────────
+const savedUrl=localStorage.getItem(LS_URL)||'';
+const savedKey=localStorage.getItem(LS_KEY)||'';
+if(savedUrl&&savedKey){
+  sbClient=createClient(savedUrl,savedKey);isCloud=true;cloudLoad();
+}else{
+  document.getElementById('setupCard').style.display='block';
+  loadLocal();setSync('💾 Local mode','warn');
+}
+</script>
+</body>
+</html>
